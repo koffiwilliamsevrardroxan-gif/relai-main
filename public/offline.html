@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#075b3d"><title>Hors ligne — Relai Santé</title>
+<style>
+  body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f3faf6;color:#06281c;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-align:center;padding:24px}
+  main{max-width:360px}
+  .logo{width:72px;height:72px;border-radius:18px;background:#075b3d;margin:0 auto 20px;position:relative}
+  .logo::before,.logo::after{content:"";position:absolute;background:#fff;border-radius:3px;left:50%;top:50%;transform:translate(-50%,-50%)}
+  .logo::before{width:40px;height:12px}.logo::after{width:12px;height:40px}
+  h1{font-size:1.4rem;margin:0 0 10px}p{line-height:1.5;margin:0 0 20px}
+  button{background:#075b3d;color:#fff;border:0;border-radius:12px;padding:14px 22px;font-size:1rem;font-weight:600}
+  small{display:block;margin-top:18px;color:#3d6b57}
+</style></head><body><main>
+  <div class="logo" aria-hidden="true"></div>
+  <h1>Vous êtes hors ligne</h1>
+  <p>Cette page n’a pas encore été ouverte avec internet. Reconnectez-vous puis réessayez.</p>
+  <button onclick="location.reload()">Réessayer</button>
+  <small>En urgence, appelez directement les secours ou vos proches.</small>
+</main></body></html>
