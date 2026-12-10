@@ -25,3 +25,6 @@ En cas d'echec, la page d'alerte affiche le code Twilio par destinataire. Le cod
 WhatsApp utilise un lien `wa.me` vers chacun des trois contacts d'urgence. Le texte est pre-rempli avec le nom, le telephone du compte et la mention Relais Sante. WhatsApp demande toujours a l'utilisateur de confirmer l'envoi dans l'application ; un lien `wa.me` ne peut pas envoyer un message en arriere-plan. Le numero `TWILIO_FROM_NUMBER` de `.env` ne devient pas l'expediteur du lien : le message part du compte WhatsApp ouvert sur le telephone.
 
 Le quota OpenAI n'est pas necessaire pour ouvrir une recherche de ville reconnue. Les autres reponses de l'assistante et la transcription audio de secours dependent toujours d'une cle OpenAI avec quota actif.
+
+
+modification: bouton profofil, en bas, en haut, prendre rendez vous, chargement rapide, telechargement automatique, application web devenu app mobile

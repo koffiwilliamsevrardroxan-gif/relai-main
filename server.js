@@ -19,7 +19,27 @@ if (fs.existsSync(envFile)) {
 const app = express();
 app.use(express.json({ limit: '24kb' }));
 app.use(express.urlencoded({ extended: true }));
-app.use(express.static(path.join(__dirname, 'public')));
+const publicRoot = path.join(__dirname, 'public');
+app.get('/sw.js', (req, res) => {
+  const swPath = path.join(publicRoot, 'sw.js');
+  const shellFiles = [
+    'index.html', 'centres.html', 'services.html', 'rendezvous.html', 'suivi.html',
+    'suiviMedical.html', 'assistant.html', 'alerte.html', 'alertes.html', 'contacts.html',
+    'profil.html', 'feature-page.html', 'formConn.html', 'formInscri.html', 'offline.html',
+    'pwa.js', 'loading.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png',
+    'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-32.png'
+  ];
+  const fingerprint = crypto.createHash('sha256');
+  for (const file of ['sw.js', ...shellFiles]) {
+    const filePath = path.join(publicRoot, file);
+    if (fs.existsSync(filePath)) fingerprint.update(fs.readFileSync(filePath));
+  }
+  const version = fingerprint.digest('hex').slice(0, 16);
+  const source = fs.readFileSync(swPath, 'utf8').replace(/const VERSION = '[^']+';/, `const VERSION = 'relai-${version}';`);
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+  res.type('application/javascript').send(source);
+});
+app.use(express.static(publicRoot));
 
 const mongoUri = process.env.MONGODB_URI || 'mongodb://localhost:27017/RelaiSanté';
 const jwtSecret = process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex');
@@ -180,6 +200,7 @@ function distanceKm(lat1, lon1, lat2, lon2) {
 }
 app.get('/api/centres', async (req, res) => {
   const query = String(req.query.q || '').trim().slice(0, 100);
+  const hospitalsOnly = req.query.type === 'hospital';
   const lat = Number(req.query.lat), lon = Number(req.query.lon);
   if (!query && (!Number.isFinite(lat) || !Number.isFinite(lon))) return res.status(400).json({ message: 'Indiquez une ville ou une position.' });
   if (!query && (Math.abs(lat) > 90 || Math.abs(lon) > 180)) return res.status(400).json({ message: 'La position reçue est invalide.' });
@@ -190,10 +211,12 @@ app.get('/api/centres', async (req, res) => {
       if (!place) return res.json({ centers: [], source: 'OpenStreetMap' });
       centerLat = place.lat; centerLon = place.lon;
     }
-    const cacheKey = `${centerLat.toFixed(3)},${centerLon.toFixed(3)}`;
+    const cacheKey = `${centerLat.toFixed(3)},${centerLon.toFixed(3)}:${hospitalsOnly ? 'hospital' : 'all'}`;
     const cached = centerSearchCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) return res.json({ centers: cached.centers, source: 'OpenStreetMap', cached: true });
-    const overpassQuery = `[out:json];(node[amenity~"^(hospital|clinic|doctors)$"](around:12000,${centerLat},${centerLon});way[amenity~"^(hospital|clinic|doctors)$"](around:12000,${centerLat},${centerLon});node[healthcare~"^(hospital|clinic|doctor|centre)$"](around:12000,${centerLat},${centerLon});way[healthcare~"^(hospital|clinic|doctor|centre)$"](around:12000,${centerLat},${centerLon}););out center tags 60;`;
+    const overpassQuery = hospitalsOnly
+      ? `[out:json];(node[amenity=hospital](around:25000,${centerLat},${centerLon});way[amenity=hospital](around:25000,${centerLat},${centerLon});node[healthcare=hospital](around:25000,${centerLat},${centerLon});way[healthcare=hospital](around:25000,${centerLat},${centerLon}););out center tags 120;`
+      : `[out:json];(node[amenity~"^(hospital|clinic|doctors)$"](around:12000,${centerLat},${centerLon});way[amenity~"^(hospital|clinic|doctors)$"](around:12000,${centerLat},${centerLon});node[healthcare~"^(hospital|clinic|doctor|centre)$"](around:12000,${centerLat},${centerLon});way[healthcare~"^(hospital|clinic|doctor|centre)$"](around:12000,${centerLat},${centerLon}););out center tags 60;`;
     let payload, overpassError;
     for (const endpoint of ['https://ovp.dresel.systems/api-af/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass-api.de/api/interpreter']) {
       try {

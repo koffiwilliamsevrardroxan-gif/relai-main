@@ -4,9 +4,17 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#075b3d" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <script src="/pwa.js" defer></script>
     <title>Relais Santé — Votre santé, simplement</title>
+    <script src="/loading.js" defer></script>
     <style>
-      @import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@500;600;700;800&display=swap");
+      #appLoader { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: #f5f8f5; color: #064a32; opacity: 0; visibility: hidden; transition: opacity .16s ease, visibility .16s ease; }
+      #appLoader.is-visible { opacity: 1; visibility: visible; }
+      .loader-content { display: grid; justify-items: center; gap: 14px; font-weight: 700; }
+      .loader-spinner { width: 36px; height: 36px; border: 4px solid #c9e4d5; border-top-color: #086242; border-radius: 50%; animation: loader-spin .75s linear infinite; }
+      @keyframes loader-spin { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) { .loader-spinner { animation-duration: 1.8s; } }
       :root {
         --green: #086242;
         --deep: #064a32;
@@ -26,7 +34,7 @@
         margin: 0;
         background: var(--paper);
         color: var(--ink);
-        font-family: "DM Sans", sans-serif;
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
       }
       button,
       input,
@@ -36,19 +44,6 @@
       }
       button {
         cursor: pointer;
-      }
-      .top {
-        height: 38px;
-        background: var(--deep);
-        color: #fff;
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        padding: 0 max(calc((100vw - 1180px) / 2), 22px);
-        font-size: 13px;
-      }
-      .top span:last-child {
-        opacity: 0.9;
       }
       .nav {
         height: 76px;
@@ -99,7 +94,8 @@
         padding: 10px 12px;
         font-weight: 600;
       }
-      .authlink { border: 1px solid var(--line); border-radius: 20px; background: #fff; color: var(--green); padding: 9px 13px; font-weight: 700; text-decoration: none; }
+      .authlink { width: 42px; height: 42px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 12px; background: #fff; color: var(--green); text-decoration: none; }
+      .authlink svg { width: 22px; height: 22px; }
       .mic.listening { background: #c92c3b; transform: scale(1.06); }
       #listenBtn.listening { background: #b72735; color: #fff; }
       .avatar {
@@ -195,6 +191,24 @@
         touch-action: none;
         user-select: none;
       }
+      .voice-fab {
+        display: none;
+        position: fixed;
+        right: 22px;
+        bottom: calc(22px + env(safe-area-inset-bottom));
+        z-index: 9;
+        width: 64px;
+        height: 64px;
+        padding: 0;
+        border: 2px solid #fff;
+        box-shadow: 0 8px 24px #082c1d40;
+      }
+      .voice-fab[hidden], #assistant #listenBtn { display: none; }
+      body.voice-mode .voice-fab,
+      body:has(.page.active:not(#home)) .voice-fab { display: grid; }
+      @media (max-width: 760px) {
+        .voice-fab { right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); width: 58px; height: 58px; }
+      }
       .voice-banner h2 {
         margin: 0;
         font: 800 25px Manrope;
@@ -284,11 +298,18 @@
         display: block;
       }
       .back {
-        border: 0;
-        background: transparent;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: #fff;
         color: var(--green);
         font-weight: 700;
-        padding: 7px 0 15px;
+        padding: 10px 14px;
+        margin: 0 0 14px;
+        box-shadow: 0 2px 8px #13422d0d;
+      }
+      .back:hover {
+        background: var(--mint);
+        border-color: var(--green);
       }
       .pagehead {
         display: flex;
@@ -649,9 +670,6 @@
         .container {
           padding: 15px 14px 40px;
         }
-        .top {
-          padding: 0 15px;
-        }
         .formrow {
           grid-template-columns: 1fr;
         }
@@ -664,9 +682,8 @@
     </style>
   </head>
   <body>
-    <div class="top">
-      <span>●&nbsp; Relais Santé à votre écoute</span
-      ><span>Une santé plus proche de vous</span>
+    <div id="appLoader" role="status" aria-live="polite" aria-label="Chargement de Relais Santé">
+      <div class="loader-content"><span class="loader-spinner" aria-hidden="true"></span><span>Chargement…</span></div>
     </div>
     <nav class="nav">
       <div class="brand">
@@ -677,13 +694,7 @@
         ><button class="navlink" onclick="showPage('centres')">Centres</button
         ><button class="navlink" onclick="showPage('services')">Services</button
         ><button class="navlink" onclick="showPage('contacts')">Contacts</button
-        ><a class="authlink" id="authLink" href="/formInscri.html">Créer un compte</a><button
-          class="avatar"
-          aria-label="Profil"
-          onclick="showPage('profil')"
-        >
-          ●
-        </button>
+        ><a class="authlink" id="authLink" href="/formInscri.html" aria-label="Créer un compte" title="Créer un compte"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 20v-1.5A5.5 5.5 0 0 1 8.5 13h1a5.5 5.5 0 0 1 5.5 5.5V20M19 8v6M16 11h6"/></svg></a>
       </div>
     </nav>
     <main class="container">
@@ -774,7 +785,7 @@
             d’urgence locaux.
           </div>
         </div>
-        <div class="footer">Relais Santé · Maquette de démonstration</div>
+        <div class="footer">Tous droits réservés à Relais Santé</div>
       </section>
 
       <section id="centres" class="page">
@@ -843,14 +854,20 @@
         <div class="pagehead">
           <div>
             <h1>Prendre rendez-vous</h1>
-            <p>Sélectionnez un centre et un créneau proposé.</p>
+            <p>Choisissez l’un des hôpitaux proches ou saisissez un autre établissement, puis sélectionnez un créneau.</p>
           </div>
         </div>
         <div class="grid2">
           <div class="card">
             <div class="field">
-              <label for="rdvCenter">Centre de santé</label
-              ><select id="rdvCenter"></select>
+              <label for="rdvCenter">Hôpitaux les plus proches</label
+              ><select id="rdvCenter"><option value="">Recherche des hôpitaux proches…</option></select>
+              <small class="sub" id="appointmentCenterStatus" aria-live="polite">La localisation est demandée à l’ouverture de cette page.</small>
+            </div>
+            <div class="field">
+              <label for="rdvOtherCenter">Autre hôpital ou centre</label>
+              <input id="rdvOtherCenter" type="text" placeholder="Saisissez le nom de l’établissement de votre choix" autocomplete="organization" />
+              <small class="sub">Renseignez ce champ si aucun des hôpitaux proposés ne vous convient.</small>
             </div>
             <div class="field">
               <label for="rdvService">Service souhaité</label
@@ -1099,6 +1116,14 @@
       <div class="pagehead"><div><h1>Mon profil</h1><p>Informations de votre compte Relais Santé.</p></div></div>
       <div class="card" id="profileContent"></div>
     </section>
+    <button id="voiceFab" class="mic voice-fab"
+      onpointerdown="voicePressStart(event)"
+      onpointerup="voicePressEnd(event)"
+      onpointercancel="voicePressCancel(event)"
+      onkeydown="if ((event.key === ' ' || event.key === 'Enter') && !event.repeat) voicePressStart(event)"
+      onkeyup="if (event.key === ' ' || event.key === 'Enter') voicePressEnd(event)"
+      oncontextmenu="return false"
+      aria-label="Maintenir pour parler à Relais" title="Maintenir pour parler">🎙</button>
     <div class="toast" id="toast"></div>
     <script>
       let centers = [
@@ -1154,7 +1179,13 @@
       try { assistantHistory = JSON.parse(sessionStorage.getItem("relaiAssistantHistory") || "[]"); } catch { assistantHistory = []; }
       let assistantRequestId = 0;
       let userLocationRequested = false;
+      let appointmentCentersLoaded = false;
       let voiceHoldStarted = false;
+      let activeVoiceButton = null;
+      let voiceFlow = null;
+      let voicePathActive = false;
+      try { voiceFlow = JSON.parse(sessionStorage.getItem("relaiVoiceFlow") || "null"); } catch { voiceFlow = null; }
+      const voiceFab = document.getElementById("voiceFab");
       let voicePressTimer = null;
       let voiceClickTimer = null;
       let voiceClickCount = 0;
@@ -1165,6 +1196,7 @@
       if (storedUser()) { authLink.textContent = "Se déconnecter"; authLink.href = "#"; authLink.onclick = (e) => { e.preventDefault(); localStorage.removeItem("relaiToken"); localStorage.removeItem("relaiUser"); location.reload(); }; }
       function voicePressStart(event) {
         event.preventDefault();
+        activeVoiceButton = event.currentTarget;
         clearTimeout(voiceClickTimer);
         clearTimeout(voicePressTimer);
         voiceHoldStarted = false;
@@ -1185,8 +1217,8 @@
         if (voiceHoldStarted) {
           voiceHoldStarted = false;
           stopVoiceCapture(false);
-          const button = document.getElementById("listenBtn");
-          if (button) button.textContent = "Maintenir pour parler";
+          if (activeVoiceButton?.id === "listenBtn") activeVoiceButton.textContent = "Maintenir pour parler";
+          if (activeVoiceButton?.id === "voiceFab") activeVoiceButton.setAttribute("aria-label", "Maintenir pour parler à Relais");
           if (pendingVoiceTranscript) {
             const transcript = pendingVoiceTranscript;
             pendingVoiceTranscript = "";
@@ -1222,8 +1254,9 @@
         voiceHoldStarted = false;
         stopVoiceCapture(true);
         event?.currentTarget?.classList.remove("listening");
-        const button = document.getElementById("listenBtn");
-        if (button) button.textContent = "Maintenir pour parler";
+        if (activeVoiceButton?.id === "listenBtn") activeVoiceButton.textContent = "Maintenir pour parler";
+        if (activeVoiceButton?.id === "voiceFab") activeVoiceButton.setAttribute("aria-label", "Maintenir pour parler à Relais");
+        activeVoiceButton = null;
       }
       function showPage(id, options = {}) {
         const pageFiles = { home: "/", centres: "/centres.html", services: "/services.html", rendezvous: "/rendezvous.html", suivi: "/suivi.html", assistant: "/assistant.html", suiviMedical: "/suiviMedical.html", alerte: "/alerte.html", alertes: "/alertes.html", contacts: "/contacts.html", profil: "/profil.html" };
@@ -1237,6 +1270,8 @@
           .forEach((p) => p.classList.remove("active"));
         document.getElementById(id)?.classList.add("active");
         currentPage = id;
+        document.body.classList.toggle("voice-mode", id !== "home");
+        voiceFab.hidden = id === "home";
         if (options.updateHistory !== false && location.hash !== `#${id}`) history.pushState({ page: id }, "", `#${id}`);
         window.scrollTo({ top: 0, behavior: "smooth" });
         if (id === "centres") {
@@ -1247,7 +1282,7 @@
         if (id === "contacts") fillEmergencyInputs();
         if (id === "alertes") renderEmergencySummary();
         if (id === "profil") renderProfile();
-        if (id === "rendezvous") loadAppointments();
+        if (id === "rendezvous") { loadAppointments(); loadNearbyAppointmentHospitals(); }
       }
       window.addEventListener("popstate", () => showPage(location.hash.slice(1) || "home", { updateHistory: false }));
       window.addEventListener("hashchange", () => { const id = location.hash.slice(1); if (document.getElementById(id)?.classList.contains("page") && currentPage !== id) showPage(id, { updateHistory: false }); });
@@ -1301,7 +1336,7 @@
         content.replaceChildren();
         if (!user) {
           const message = document.createElement("p"); message.textContent = "Connectez-vous ou créez un compte pour consulter votre profil."; content.appendChild(message);
-          const link = document.createElement("a"); link.href = "/formConn.html"; link.textContent = "Se connecter"; content.appendChild(link);
+          const link = document.createElement("a"); link.href = "/formConn.html"; link.className = "btn profile-login"; link.style.cssText = "display:inline-flex;align-items:center;margin-top:8px;text-decoration:none"; link.textContent = "Se connecter"; content.appendChild(link);
           return;
         }
         [["Nom", user.nom], ["Prénom", user.prenom], ["Contact", user.contact]].forEach(([label, value]) => { const row = document.createElement("p"), strong = document.createElement("strong"); strong.textContent = `${label} : `; row.append(strong, document.createTextNode(value || "")); content.appendChild(row); });
@@ -1325,7 +1360,8 @@
           const data = await response.json(); if (!response.ok) throw new Error(data.message);
           localStorage.setItem("relaiUser", JSON.stringify(data.user));
           toast("Les trois contacts ont été enregistrés.");
-        } catch (error) { toast(error.message || "Impossible d’enregistrer les contacts."); }
+          return true;
+        } catch (error) { toast(error.message || "Impossible d’enregistrer les contacts."); return false; }
       }
       function twilioErrorHint(code) {
         const hints = {
@@ -1338,10 +1374,10 @@
         };
         return hints[String(code)] || "Consultez ce code dans le journal des erreurs Twilio.";
       }
-      async function confirmAlert() {
+      async function confirmAlert(options = {}) {
         const user = storedUser(), contacts = user?.emergencyContacts || [];
         if (!authToken() || contacts.length !== 3 || contacts.some((contact) => !contact.phone)) { toast("Connectez-vous et enregistrez vos trois contacts d’urgence."); return; }
-        if (!confirm(`Confirmer l’alerte ? Un SMS sera envoyé aux trois proches et votre appareil tentera de lancer les appels.\n${contacts.map(c => `${c.name} : ${c.phone}`).join("\n")}`)) return;
+        if (!options.voiceConfirmed && !confirm(`Confirmer l’alerte ? Un SMS sera envoyé aux trois proches et votre appareil tentera de lancer les appels.\n${contacts.map(c => `${c.name} : ${c.phone}`).join("\n")}`)) return;
         const alertRequest = fetch("/api/alerts", { method: "POST", headers: authHeaders(), body: JSON.stringify({ confirmed: true }) });
         // Les demandes d’appel sont lancées immédiatement après le geste de confirmation.
         toast("Envoi du message d’alerte en cours…");
@@ -1433,14 +1469,97 @@
           if (searchQuery) await loadLocalCenters({ q: searchQuery }); else renderCenters();
         }
       }
+      async function fetchCenters(params) {
+        const url = `/api/centres?${new URLSearchParams(params)}`;
+        let lastError;
+        try {
+          const response = await fetch(url);
+          const result = await response.json();
+          if (response.ok) return result;
+          lastError = new Error(result.message || `Recherche indisponible (${response.status}).`);
+          if (response.status < 500) throw lastError;
+        } catch (error) {
+          lastError = error;
+          if (!(error instanceof TypeError) && !/failed to fetch|networkerror/i.test(error.message || "")) throw error;
+          await new Promise((resolve) => setTimeout(resolve, 350));
+          try {
+            const retry = await fetch(url);
+            const result = await retry.json();
+            if (retry.ok) return result;
+            lastError = new Error(result.message || `Recherche indisponible (${retry.status}).`);
+            if (retry.status < 500) throw lastError;
+          } catch (retryError) {
+            lastError = retryError;
+          }
+        }
+        if (Number.isFinite(Number(params.lat)) && Number.isFinite(Number(params.lon))) {
+          const geoStatus = document.getElementById("geoStatus");
+          if (geoStatus) geoStatus.textContent = "Le serveur ne répond pas. Recherche directe des centres OpenStreetMap…";
+          try { return await fetchNearbyCentersFromOpenStreetMap(params); }
+          catch (fallbackError) { lastError = fallbackError; }
+        }
+        throw lastError || new Error("Le service de recherche est indisponible.");
+      }
+      async function fetchNearbyCentersFromOpenStreetMap(params) {
+        const latitude = Number(params.lat), longitude = Number(params.lon);
+        if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) throw new Error("Position invalide.");
+        const hospitalOnly = params.type === "hospital";
+        const radius = hospitalOnly ? 25000 : 12000;
+        const limit = hospitalOnly ? 120 : 60;
+        const query = hospitalOnly
+          ? `[out:json];(node[amenity=hospital](around:${radius},${latitude},${longitude});way[amenity=hospital](around:${radius},${latitude},${longitude});node[healthcare=hospital](around:${radius},${latitude},${longitude});way[healthcare=hospital](around:${radius},${latitude},${longitude}););out center tags ${limit};`
+          : `[out:json];(node[amenity~"^(hospital|clinic|doctors)$"](around:${radius},${latitude},${longitude});way[amenity~"^(hospital|clinic|doctors)$"](around:${radius},${latitude},${longitude});node[healthcare~"^(hospital|clinic|doctor|centre)$"](around:${radius},${latitude},${longitude});way[healthcare~"^(hospital|clinic|doctor|centre)$"](around:${radius},${latitude},${longitude}););out center tags ${limit};`;
+        let payload;
+        for (const endpoint of ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter"]) {
+          try {
+            const response = await fetch(endpoint, {
+              method: "POST",
+              headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+              body: new URLSearchParams({ data: query }),
+              signal: AbortSignal.timeout(12000),
+            });
+            if (!response.ok) throw new Error(`OpenStreetMap (${response.status})`);
+            payload = await response.json();
+            break;
+          } catch (_) {}
+        }
+        if (!payload) throw new Error("OpenStreetMap est temporairement inaccessible depuis ce téléphone.");
+        const radians = (value) => value * Math.PI / 180;
+        const distance = (lat, lon) => {
+          const dLat = radians(lat - latitude), dLon = radians(lon - longitude);
+          const a = Math.sin(dLat / 2) ** 2 + Math.cos(radians(latitude)) * Math.cos(radians(lat)) * Math.sin(dLon / 2) ** 2;
+          return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        };
+        const centers = (payload.elements || []).map((item) => {
+          const tags = item.tags || {};
+          const lat = Number(item.lat ?? item.center?.lat), lon = Number(item.lon ?? item.center?.lon);
+          if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+          const km = distance(lat, lon);
+          const specialty = `${tags["healthcare:speciality"] || ""} ${tags["healthcare:specialty"] || ""} ${tags["medical:specialty"] || ""} ${tags.healthcare || ""}`.toLowerCase();
+          const services = ["Consultation générale"];
+          if (/pediatr|paediatr|child/.test(specialty)) services.push("Pédiatrie");
+          if (/matern|obstetric|gynecol/.test(specialty)) services.push("Maternité");
+          if (/vaccin/.test(specialty)) services.push("Vaccination");
+          if (/laborator|laboratory|patholog/.test(specialty)) services.push("Laboratoire");
+          return {
+            name: tags.name || tags["name:fr"] || "Centre de santé",
+            area: [tags["addr:suburb"], tags["addr:district"], tags["addr:city"] || tags["addr:town"] || "À proximité"].filter(Boolean).join(", "),
+            distance: `${km.toFixed(1)} km`, distanceType: "à vol d’oiseau (estimation)", sortDistanceKm: km,
+            services, hours: tags.opening_hours || "Horaires non renseignés", phone: tags.phone || tags["contact:phone"] || "Non renseigné",
+            open: null, lat, lon,
+          };
+        }).filter(Boolean).sort((a, b) => a.sortDistanceKm - b.sortDistanceKm);
+        return { centers, source: "OpenStreetMap-direct" };
+      }
       async function loadLocalCenters(params) {
         const list = document.getElementById("centerList");
         list.innerHTML = '<div class="card">Recherche des centres de santé à proximité…</div>';
         try {
-          const response = await fetch(`/api/centres?${new URLSearchParams(params)}`);
-          const result = await response.json();
-          if (!response.ok) throw new Error(result.message);
+          const result = await fetchCenters(params);
           centers = result.centers || [];
+          if (result.source === "OpenStreetMap-direct") {
+            document.getElementById("geoStatus").textContent = "Le serveur Relais Santé ne répond pas : résultats OpenStreetMap directs, distances estimées à vol d’oiseau.";
+          }
           renderCenters();
           if (!centers.length) list.innerHTML = '<div class="card">Aucun centre de santé trouvé pour cette zone. Essayez une ville voisine.</div>';
         } catch (error) {
@@ -1466,7 +1585,9 @@
           } else {
             list.replaceChildren();
             const message = document.createElement("div"); message.className = "card";
-            message.textContent = error.message || "Recherche en direct indisponible. Vérifiez votre connexion Internet et réessayez.";
+            message.textContent = error instanceof TypeError || /failed to fetch|networkerror/i.test(error.message || "")
+              ? "Le serveur Relais Santé et OpenStreetMap ne répondent pas depuis ce téléphone. Vérifiez la connexion Internet, puis réessayez ou saisissez une ville."
+              : error.message || "Recherche en direct indisponible. Vérifiez votre connexion Internet et réessayez.";
             list.appendChild(message);
           }
         }
@@ -1539,12 +1660,37 @@
             `<button class="tile" onclick="openCentersForService('${s.replaceAll("'", "\\'")}')"><div class="tileart">${["🩺", "🤱", "🧒", "💉", "🩹", "🧪"][i]}</div><div class="tiletext"><b>${s}</b><span>Voir les centres proposant ce service</span></div></button>`,
         )
         .join("");
-      const rdvCenterSelect = document.getElementById("rdvCenter");
-      rdvCenterSelect.replaceChildren(...centers.map((center) => new Option(center.name, center.name)));
+      function setAppointmentHospitals(items, message) {
+        const options = items.slice(0, 8).map((center) => new Option(`${center.name}${center.distance ? ` · ${center.distance}` : ""}`, center.name));
+        document.getElementById("rdvCenter").replaceChildren(new Option(items.length ? "Choisissez un hôpital" : "Aucun hôpital proche trouvé", ""), ...options);
+        document.getElementById("appointmentCenterStatus").textContent = message;
+      }
+      document.getElementById("rdvCenter").addEventListener("change", () => { document.getElementById("rdvOtherCenter").value = ""; });
+      document.getElementById("rdvOtherCenter").addEventListener("input", () => { if (document.getElementById("rdvOtherCenter").value.trim()) document.getElementById("rdvCenter").value = ""; });
+      async function loadNearbyAppointmentHospitals() {
+        if (appointmentCentersLoaded) return;
+        appointmentCentersLoaded = true;
+        const status = document.getElementById("appointmentCenterStatus");
+        if (!navigator.geolocation) { setAppointmentHospitals([], "La localisation n’est pas disponible. Vous pouvez saisir le nom de votre hôpital ci-dessous."); return; }
+        status.textContent = "Autorisez la localisation pour rechercher les hôpitaux les plus proches…";
+        navigator.geolocation.getCurrentPosition(async ({ coords }) => {
+          try {
+            const params = new URLSearchParams({ lat: String(coords.latitude), lon: String(coords.longitude), type: "hospital" });
+            const result = await fetchCenters(Object.fromEntries(params));
+            const hospitals = (result.centers || []).filter((center) => center.name).slice(0, 8);
+            setAppointmentHospitals(hospitals, hospitals.length ? "Les 8 hôpitaux les plus proches de votre position sont proposés." : "Aucun hôpital n’a été trouvé à proximité. Saisissez le nom de votre choix ci-dessous.");
+          } catch {
+            setAppointmentHospitals([], "Recherche indisponible pour le moment. Saisissez le nom de votre hôpital ci-dessous.");
+          }
+        }, () => {
+          setAppointmentHospitals([], "Localisation refusée ou indisponible. Saisissez le nom de votre hôpital ci-dessous.");
+        }, { timeout: 9000, maximumAge: 300000 });
+      }
       const selectedCenter = sessionStorage.getItem("relaiSelectedCenter");
       if (selectedCenter) {
         if (![...document.getElementById("rdvCenter").options].some((option) => option.value === selectedCenter)) document.getElementById("rdvCenter").add(new Option(selectedCenter, selectedCenter));
         document.getElementById("rdvCenter").value = selectedCenter;
+        document.getElementById("rdvOtherCenter").value = selectedCenter;
         sessionStorage.removeItem("relaiSelectedCenter");
       }
       const dates = document.getElementById("rdvDate");
@@ -1569,20 +1715,22 @@
           .forEach((x) => x.classList.remove("selected"));
         el.classList.add("selected");
       }
-      async function bookAppointment() {
+      async function bookAppointment(options = {}) {
         const status = document.getElementById("appointmentStatus");
         const name = document.getElementById("rdvName").value.trim();
         const date = document.getElementById("rdvDate").value;
-        if (!selectedSlot || !name || !date) { toast("Choisissez un créneau et indiquez votre nom et la date."); return; }
+        const center = document.getElementById("rdvOtherCenter").value.trim() || document.getElementById("rdvCenter").value;
+        if (!center || !selectedSlot || !name || !date) { toast("Choisissez un hôpital ou saisissez son nom, puis indiquez le créneau, votre nom et la date."); return; }
         if (!authToken()) {
           sessionStorage.setItem("relaiAfterLogin", "rendezvous");
-          sessionStorage.setItem("relaiAppointmentDraft", JSON.stringify({ center: document.getElementById("rdvCenter").value, service: document.getElementById("rdvService").value, date, slot: selectedSlot, name }));
+          sessionStorage.setItem("relaiAppointmentDraft", JSON.stringify({ center, service: document.getElementById("rdvService").value, date, slot: selectedSlot, name }));
+          if (options.voiceConfirmed) { speak("Votre demande est prête et sera conservée. Connectez-vous pour l’enregistrer, puis dites-moi de reprendre le rendez-vous."); return; }
           if (confirm("Connectez-vous pour enregistrer votre demande de rendez-vous. Votre sélection sera conservée. Ouvrir la connexion ?")) location.href = "/formConn.html";
           return;
         }
         status.textContent = "Enregistrement de votre demande…";
         try {
-          const response = await fetch("/api/appointments", { method: "POST", headers: authHeaders(), body: JSON.stringify({ center: document.getElementById("rdvCenter").value, patientName: name, service: document.getElementById("rdvService").value, date, slot: selectedSlot }) });
+          const response = await fetch("/api/appointments", { method: "POST", headers: authHeaders(), body: JSON.stringify({ center, patientName: name, service: document.getElementById("rdvService").value, date, slot: selectedSlot }) });
           const result = await response.json();
           if (!response.ok) throw new Error(result.message || "Impossible d’enregistrer cette demande.");
           status.textContent = `${result.message} Référence : ${result.appointment._id}.`;
@@ -1702,6 +1850,7 @@
           action.textContent = urgent ? "Ouvrir Alertes" : "Trouver un centre de sant\u00e9";
           action.onclick = () => showPage(urgent ? "alertes" : "centres");
           resultBox.append(heading, description, action);
+          if (voicePathActive) { voicePathActive = false; speak(title + ". " + text); }
         };
         if (!symptoms.length && !other && !Number.isFinite(temperature)) {
           render("Il manque quelques informations", "S\u00e9lectionnez au moins un sympt\u00f4me, saisissez une temp\u00e9rature ou d\u00e9crivez ce que vous ressentez.");
@@ -1928,12 +2077,15 @@
             transcribeVoice(audio, sessionId);
       };
           recorder.start(250);
-          const button = document.getElementById("listenBtn") || document.querySelector(".mic");
+          const button = activeVoiceButton || document.getElementById("listenBtn") || document.querySelector(".mic");
           button?.classList.add("listening");
           if (button?.id === "listenBtn") button.textContent = "Je vous écoute… relâchez pour envoyer";
+          if (button?.id === "voiceFab") button.setAttribute("aria-label", "Je vous écoute… relâchez pour envoyer");
           voiceMaxDurationTimer = setTimeout(() => {
             if (sessionId === voiceSessionId && mediaRecorder?.state === "recording") {
               voiceHoldStarted = false;
+              activeVoiceButton?.classList.remove("listening");
+              if (activeVoiceButton?.id === "voiceFab") activeVoiceButton.setAttribute("aria-label", "Maintenir pour parler à Relais");
               toast("Enregistrement arrêté après 30 secondes.");
               stopVoiceCapture(false);
             }
@@ -1977,9 +2129,10 @@
             }
           };
           active.start();
-          const button = document.getElementById("listenBtn") || document.querySelector(".mic");
+          const button = activeVoiceButton || document.getElementById("listenBtn") || document.querySelector(".mic");
           button?.classList.add("listening");
           if (button?.id === "listenBtn") button.textContent = "Je vous écoute… relâchez pour envoyer";
+          if (button?.id === "voiceFab") button.setAttribute("aria-label", "Je vous écoute… relâchez pour envoyer");
         } catch {
           toast("Impossible de démarrer le microphone. Vérifiez l’autorisation du navigateur.");
         }
@@ -1997,15 +2150,144 @@
         }
       }
       function submitVoiceTranscript(transcript) {
-        if (currentPage === "home") {
-          toast(`Vous avez dit : « ${transcript} »`);
-          askAssistant(transcript);
-          return;
+        const text = String(transcript || "").trim();
+        if (!text) { speak("Je n’ai pas compris. Maintenez le bouton vocal et réessayez."); return; }
+        if (currentPage === "assistant") appendBubble(text, "user");
+        if (handleVoiceFlow(text) || handleVoiceCommand(text)) return;
+        askAssistant(text);
+      }
+      function normalizedVoice(text) {
+        return String(text || "").toLocaleLowerCase("fr").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[’']/g, " ").replace(/[^a-z0-9/:.\s-]/g, " ").replace(/\s+/g, " ").trim();
+      }
+      function setVoiceFlow(flow, prompt) {
+        if (flow.type === "alert") {
+          const recipients = storedUser()?.emergencyContacts || [];
+          prompt = "Destinataires de l’alerte : " + (recipients.length ? recipients.map(c => c.name + ", " + c.phone).join(" ; ") : "aucun contact enregistré") + ". Dites confirmer l’alerte pour envoyer le message, ou annuler pour arrêter.";
         }
-        const input = document.getElementById("chatMessage");
-        const form = document.querySelector(".chatinput");
-        if (input && form) { input.value = transcript; form.requestSubmit(); }
-        else askAssistant(transcript);
+        voiceFlow = flow;
+        sessionStorage.setItem("relaiVoiceFlow", JSON.stringify(flow));
+        if (flow.page && currentPage !== flow.page) {
+          sessionStorage.setItem("relaiPendingAssistantSpeech", prompt);
+          showPage(flow.page);
+        } else speak(prompt);
+      }
+      function clearVoiceFlow() {
+        voiceFlow = null;
+        sessionStorage.removeItem("relaiVoiceFlow");
+      }
+      function parseVoiceDate(text) {
+        const value = normalizedVoice(text);
+        if (/\bdemain\b/.test(value)) { const d = new Date(); d.setDate(d.getDate() + 1); return d.toISOString().slice(0, 10); }
+        if (/\baujourd hui\b/.test(value)) return new Date().toISOString().slice(0, 10);
+        const iso = value.match(/\b(20\d{2})[-/](\d{1,2})[-/](\d{1,2})\b/);
+        const fr = value.match(/\b(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2,4}))?\b/);
+        if (iso) return `${iso[1]}-${iso[2].padStart(2, "0")}-${iso[3].padStart(2, "0")}`;
+        if (fr) { const year = fr[3] ? (fr[3].length === 2 ? `20${fr[3]}` : fr[3]) : String(new Date().getFullYear()); return `${year}-${fr[2].padStart(2, "0")}-${fr[1].padStart(2, "0")}`; }
+        return "";
+      }
+      function handleVoiceFlow(message) {
+        if (!voiceFlow) return false;
+        const text = String(message).trim(), normalized = normalizedVoice(text);
+        if (/annule|annuler|laisse tomber|arrete/.test(normalized)) { clearVoiceFlow(); speak("C’est annulé."); return true; }
+        if (voiceFlow.type === "appointment") {
+          const draft = voiceFlow.draft || {};
+          if (voiceFlow.step === "center") draft.center = text;
+          if (voiceFlow.step === "service") {
+            const option = [...document.getElementById("rdvService").options].find(o => normalizedVoice(o.text).includes(normalized) || normalized.includes(normalizedVoice(o.text)));
+            if (!option) { speak("Je n’ai pas reconnu le service. Dites consultation générale, pédiatrie, maternité, vaccination ou soins infirmiers."); return true; }
+            draft.service = option.value;
+          }
+          if (voiceFlow.step === "date") { draft.date = parseVoiceDate(text); if (!draft.date) { speak("Je n’ai pas compris la date. Dites par exemple demain ou le 15/12/2026."); return true; } }
+          if (voiceFlow.step === "slot") {
+            const time = normalized.match(/\b(8|9|11|14|15)\s*(?:h|heure?s|:)?\s*(00|30)?\b/);
+            const spokenTime = time ? `${String(time[1]).padStart(2, "0")}:${time[2] || "00"}` : "";
+            const slots = ["08:00", "09:30", "11:00", "14:00", "15:30"];
+            draft.slot = slots.find(s => s === spokenTime);
+            if (!draft.slot) { speak("Dites un créneau disponible : 8 heures, 9 heures 30, 11 heures, 14 heures ou 15 heures 30."); return true; }
+          }
+          if (voiceFlow.step === "name") draft.name = text;
+          const next = { center: ["service", "Quel service souhaitez-vous ? Consultation générale, pédiatrie, maternité, vaccination ou soins infirmiers."], service: ["date", "Pour quelle date ? Dites aujourd’hui, demain ou une date."], date: ["slot", "À quelle heure ? Les créneaux sont 8 heures, 9 heures 30, 11 heures, 14 heures et 15 heures 30."], slot: ["name", "Quel nom complet dois-je inscrire pour le rendez-vous ?"], name: ["confirm", `Je récapitule : ${draft.name}, ${draft.service}, à ${draft.center}, le ${draft.date}, à ${draft.slot}. Dites « confirmer le rendez-vous » pour envoyer la demande, ou « annuler » pour arrêter.`] };
+          if (voiceFlow.step === "confirm") {
+            if (!/confirme|oui|envoye|valide/.test(normalized)) { speak("Je n’envoie rien sans votre accord. Dites confirmer le rendez-vous ou annuler."); return true; }
+            document.getElementById("rdvOtherCenter").value = draft.center;
+            document.getElementById("rdvService").value = draft.service;
+            document.getElementById("rdvDate").value = draft.date;
+            document.getElementById("rdvName").value = draft.name;
+            const slotButton = [...document.querySelectorAll("#slots .filter")].find(el => el.textContent.trim() === draft.slot);
+            if (slotButton) chooseSlot(slotButton, draft.slot);
+            clearVoiceFlow(); bookAppointment({ voiceConfirmed: true }); return true;
+          }
+          const [step, prompt] = next[voiceFlow.step];
+          setVoiceFlow({ ...voiceFlow, step, draft }, prompt);
+          return true;
+        }
+        if (voiceFlow.type === "contacts") {
+          if (voiceFlow.step === "confirm") {
+            if (!/confirme|oui|enregistre|valide/.test(normalized)) { speak("Dites confirmer l’enregistrement ou annuler."); return true; }
+            [1, 2, 3].forEach(i => { document.getElementById(`emergency${i}`).value = voiceFlow.contacts[i - 1]; });
+            clearVoiceFlow(); saveEmergencyContacts().then((saved) => speak(saved ? "Les trois contacts sont enregistrés." : "Je n’ai pas pu enregistrer les contacts. Vérifiez votre connexion et les trois numéros.")); return true;
+          }
+          const contacts = [...(voiceFlow.contacts || [])];
+          const phone = text.match(/\+?\d[\d\s().-]{6,}\d/);
+          contacts[voiceFlow.step - 1] = phone ? (text.replace(phone[0], "").trim() || "Contact " + voiceFlow.step) + " — " + phone[0].trim() : text;
+          const next = voiceFlow.step + 1;
+          if (next <= 3) setVoiceFlow({ ...voiceFlow, contacts, step: next }, `Dites le nom et le numéro du contact d’urgence numéro ${next}.`);
+          else setVoiceFlow({ ...voiceFlow, contacts, step: "confirm" }, `Voici les trois contacts dictés : ${contacts.join(" ; ")}. Dites confirmer l’enregistrement pour les sauvegarder, ou annuler.`);
+          return true;
+        }
+        if (voiceFlow.type === "alert") {
+          if (!/confirme|oui|envoie|lance/.test(normalized)) { speak("Aucune alerte n’a été envoyée. Dites confirmer l’alerte pour envoyer le message aux trois proches, ou annuler."); return true; }
+          clearVoiceFlow(); confirmAlert({ voiceConfirmed: true }); return true;
+        }
+        return false;
+      }
+      function handleVoiceCommand(message) {
+        const text = normalizedVoice(message);
+        if (/^(aide|que peux tu faire|qu est ce que tu peux faire)$/.test(text)) { speak("Vous pouvez me demander d’ouvrir une rubrique, chercher un centre, préparer un rendez-vous, décrire vos symptômes, gérer vos contacts ou déclencher une alerte après confirmation. Posez aussi vos questions de santé générales."); return true; }
+        if (/confirme.*alerte|confirmer l alerte/.test(text)) { clearVoiceFlow(); confirmAlert({ voiceConfirmed: true }); return true; }
+        if (/alerte|prevenir mes proches|contacter mes proches|urgence/.test(text) && /envoie|lance|declenche|alerte|urgence/.test(text)) {
+          const contacts = storedUser()?.emergencyContacts || [];
+          const recipients = contacts.length ? contacts.map(c => c.name + ", " + c.phone).join(" ; ") : "aucun contact enregistré";
+          setVoiceFlow({ type: "alert", page: "alertes" }, "Je vais ouvrir vos destinataires. Vérifiez-les à l’écran, puis dites « confirmer l’alerte » si vous voulez envoyer le message, ou « annuler »."); return true;
+        }
+        if (/contact.*(modifier|ajouter|gerer|enregistrer)|modifier.*contact/.test(text)) {
+          if (!authToken()) { speak("Connectez-vous d’abord pour gérer vos contacts d’urgence."); return true; }
+          setVoiceFlow({ type: "contacts", page: "contacts", contacts: [], step: 1 }, "Dictez le nom et le numéro du premier contact d’urgence."); return true;
+        }
+        if (/rendez|rendez vous|rdv|reservation/.test(text) && /prend|prendre|reserve|reserver|organise|planifie|rendez|rdv/.test(text)) {
+          setVoiceFlow({ type: "appointment", page: "rendezvous", step: "center", draft: {} }, "Je peux préparer votre demande de rendez-vous à la voix. Dans quel hôpital ou centre ? Dites « annuler » à tout moment pour arrêter."); return true;
+        }
+        if (/symptome|fievre|toux|douleur|nausee|vomissement|diarrhee|mal de tete|respire|fatigue/.test(text) && /analyse|analyser|orientation|ressens|j ai|jai|souffre|symptome|fievre|toux|douleur|nausee|vomissement|diarrhee|mal de tete|respire|fatigue/.test(text)) {
+          const saved = text;
+          if (currentPage !== "suivi") { sessionStorage.setItem("relaiVoiceSymptomDraft", message); sessionStorage.setItem("relaiPendingAssistantSpeech", "Je renseigne vos symptômes à partir de ce que vous venez de dire."); showPage("suivi"); }
+          else fillVoiceSymptoms(saved);
+          return true;
+        }
+        const routes = [
+          [/accueil|page principale|retour a l accueil/, "home"], [/centre|hopital|clinique|dispensaire|localis/, "centres"], [/service|maternite|pediatrie|vaccination/, "services"], [/suivi medical|dossier medical/, "suiviMedical"], [/profil|mon compte|mes informations/, "profil"], [/mes rendez|mes demandes/, "rendezvous"], [/contacts d urgence|mes contacts/, "contacts"], [/alerte|proches/, "alertes"], [/assistant|parler a relais/, "assistant"], [/symptome|suivi/, "suivi"]
+        ];
+        const route = routes.find(([pattern]) => pattern.test(text));
+        if (route && !(/cherche|recherche|trouve|trouver/.test(text) && /centre|hopital|clinique/.test(text)) && !/localise|pres de moi|autour de moi|proche de moi/.test(text)) { showPage(route[1]); speak(`J’ouvre ${route[1] === "home" ? "l’accueil" : route[1] === "centres" ? "la recherche des centres" : route[1] === "rendezvous" ? "les rendez-vous" : route[1] === "suivi" ? "l’orientation des symptômes" : route[1]}.`); return true; }
+        if (/cherche|recherche|trouve|trouver/.test(text) && /centre|hopital|clinique/.test(text)) {
+          const query = normalized.replace(/.*?\b(?:a|dans|pres de|autour de)\s+/i, "").trim();
+          sessionStorage.setItem("relaiCenterQuery", query === message ? "" : query);
+          if (currentPage !== "centres") { sessionStorage.setItem("relaiPendingAssistantSpeech", query ? `Je recherche les centres à ${query}.` : "Je recherche les centres."); showPage("centres"); }
+          else { const input = document.getElementById("centerSearch"); input.value = query === message ? "" : query; searchCenters(); }
+          return true;
+        }
+        if (/localise|pres de moi|autour de moi|proche de moi/.test(text)) { sessionStorage.setItem("relaiLocateOnLoad", "1"); if (currentPage === "centres") locateMe(); else showPage("centres"); speak("Je lance la recherche autour de votre position. Autorisez la localisation si le téléphone le demande."); return true; }
+        if (/connecte toi|connexion|inscription|creer un compte/.test(text)) { location.href = /inscription|creer/.test(text) ? "/formInscri.html" : "/formConn.html"; return true; }
+        return false;
+      }
+      function fillVoiceSymptoms(text) {
+        const original = String(text || ""), normalized = normalizedVoice(original);
+        showPage("suivi", { updateHistory: false });
+        const matches = [[/mal de tete|migraine|cephalee/, 0], [/fievre|temperature/, 1], [/nausee/, 2], [/mal au ventre|douleur abdominale|ventre/, 3], [/toux/, 4], [/difficulte.*respirer|essouffle/, 5], [/vomissement|vomis/, 6], [/diarrhee/, 7], [/fatigue/, 8], [/douleur thoracique|mal a la poitrine/, 9], [/eruption|boutons/, 10]];
+        matches.forEach(([pattern, index]) => { if (pattern.test(normalized) && !selectedSymptoms.has(symptomNames[index])) toggleSymptom(document.querySelectorAll("#symptomList .symptom")[index], symptomNames[index]); });
+        const temperature = normalized.match(/\b(3[5-9](?:[.,]\d)?|40(?:[.,]0)?)\b/);
+        if (temperature) document.getElementById("temperature").value = temperature[1].replace(",", ".");
+        document.getElementById("otherSymptom").value = original;
+        voicePathActive = true; analyzeSymptoms();
       }
       function speak(t) {
         if (!window.speechSynthesis || typeof SpeechSynthesisUtterance === "undefined") {
@@ -2074,7 +2356,7 @@
           const draft = JSON.parse(appointmentDraft);
           const centerSelect = document.getElementById("rdvCenter");
           if (draft.center && ![...centerSelect.options].some((option) => option.value === draft.center)) centerSelect.add(new Option(draft.center, draft.center));
-          if (draft.center) centerSelect.value = draft.center;
+          if (draft.center) document.getElementById("rdvOtherCenter").value = draft.center;
           document.getElementById("rdvService").value = draft.service || document.getElementById("rdvService").value;
           document.getElementById("rdvDate").value = draft.date || dates.value;
           document.getElementById("rdvName").value = draft.name || "";
@@ -2085,6 +2367,11 @@
       if (sessionStorage.getItem("relaiLocateOnLoad") === "1") {
         sessionStorage.removeItem("relaiLocateOnLoad");
         setTimeout(locateMe, 0);
+      }
+      const voiceSymptomDraft = sessionStorage.getItem("relaiVoiceSymptomDraft");
+      if (currentPage === "suivi" && voiceSymptomDraft) {
+        sessionStorage.removeItem("relaiVoiceSymptomDraft");
+        setTimeout(() => fillVoiceSymptoms(voiceSymptomDraft), 400);
       }
       const pendingAssistantSpeech = sessionStorage.getItem("relaiPendingAssistantSpeech");
       if (pendingAssistantSpeech) {
