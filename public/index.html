@@ -5,6 +5,8 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#075b3d" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="preconnect" href="https://allodocto.com" crossorigin />
+    <link rel="preload" as="image" href="https://allodocto.com/images/home-b-doctor.webp" fetchpriority="high" />
     <script src="/pwa.js" defer></script>
     <title>Relais Santé — Votre santé, simplement</title>
     <script src="/loading.js" defer></script>
@@ -207,8 +209,44 @@
       body.voice-mode .voice-fab,
       body:has(.page.active:not(#home)) .voice-fab { display: grid; }
       @media (max-width: 760px) {
-        .voice-fab { right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); width: 58px; height: 58px; }
+        .voice-fab { right: 16px; bottom: calc(84px + env(safe-area-inset-bottom)); width: 58px; height: 58px; }
       }
+      .authlink.is-profile { background: #dcf1e4; border-color: #dcf1e4; border-radius: 50%; }
+      .bottomnav { display: none; }
+      @media (max-width: 760px) {
+        body { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
+        .bottomnav {
+          display: grid;
+          grid-template-columns: repeat(5, 1fr);
+          position: fixed;
+          left: 0;
+          right: 0;
+          bottom: 0;
+          z-index: 8;
+          background: #fff;
+          border-top: 1px solid #e7eee9;
+          box-shadow: 0 -6px 20px #13422d14;
+          padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+        }
+        .bottomnav button {
+          border: 0;
+          background: none;
+          color: #63776f;
+          display: grid;
+          justify-items: center;
+          gap: 2px;
+          padding: 6px 2px;
+          font-size: 11px;
+          font-weight: 600;
+          border-radius: 12px;
+          min-height: 52px;
+        }
+        .bottomnav svg { width: 24px; height: 24px; }
+        .bottomnav button.active { color: var(--green); background: var(--mint); }
+        .bottomnav button.alert { color: var(--red); }
+        .toast { bottom: calc(84px + env(safe-area-inset-bottom)); }
+      }
+      .install-btn[hidden] { display: none; }
       .voice-banner h2 {
         margin: 0;
         font: 800 25px Manrope;
@@ -1124,6 +1162,13 @@
       onkeyup="if (event.key === ' ' || event.key === 'Enter') voicePressEnd(event)"
       oncontextmenu="return false"
       aria-label="Maintenir pour parler à Relais" title="Maintenir pour parler">🎙</button>
+    <nav class="bottomnav" id="bottomNav" aria-label="Navigation principale">
+      <button type="button" data-page="home" onclick="showPage('home')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg><span>Accueil</span></button>
+      <button type="button" data-page="centres" onclick="showPage('centres')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><path d="M12 7v6M9 10h6"/></svg><span>Centres</span></button>
+      <button type="button" data-page="rendezvous" onclick="showPage('rendezvous')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M8 3v4M16 3v4M3.5 10h17M9 15l2 2 4-4"/></svg><span>Rendez-vous</span></button>
+      <button type="button" class="alert" data-page="alertes" onclick="showPage('alertes')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4 2.8 19h18.4z"/><path d="M12 10v4M12 17h.01"/></svg><span>Alerte</span></button>
+      <button type="button" data-page="profil" onclick="showPage('profil')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a7 7 0 0 1 14 0v1"/></svg><span>Profil</span></button>
+    </nav>
     <div class="toast" id="toast"></div>
     <script>
       let centers = [
@@ -1193,7 +1238,24 @@
       function authHeaders() { return { "Content-Type": "application/json", Authorization: `Bearer ${authToken() || ""}` }; }
       function storedUser() { try { return JSON.parse(localStorage.getItem("relaiUser") || "null"); } catch { return null; } }
       const authLink = document.getElementById("authLink");
-      if (storedUser()) { authLink.textContent = "Se déconnecter"; authLink.href = "#"; authLink.onclick = (e) => { e.preventDefault(); localStorage.removeItem("relaiToken"); localStorage.removeItem("relaiUser"); location.reload(); }; }
+      if (storedUser()) {
+        const user = storedUser();
+        const initials = [user.prenom, user.nom].filter(Boolean).map((part) => String(part).trim().charAt(0).toUpperCase()).join("").slice(0, 2);
+        authLink.classList.add("is-profile");
+        authLink.href = "/profil.html";
+        authLink.setAttribute("aria-label", "Mon profil");
+        authLink.title = "Mon profil";
+        if (initials) { authLink.textContent = initials; authLink.style.fontWeight = "800"; }
+        else authLink.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a7 7 0 0 1 14 0v1"/></svg>';
+        authLink.onclick = (e) => { e.preventDefault(); showPage("profil"); };
+      }
+      function updateBottomNav(id) {
+        document.querySelectorAll("#bottomNav button").forEach((button) => {
+          const active = button.dataset.page === id || (id === "alerte" && button.dataset.page === "alertes");
+          button.classList.toggle("active", active);
+          if (active) button.setAttribute("aria-current", "page"); else button.removeAttribute("aria-current");
+        });
+      }
       function voicePressStart(event) {
         event.preventDefault();
         activeVoiceButton = event.currentTarget;
@@ -1270,6 +1332,7 @@
           .forEach((p) => p.classList.remove("active"));
         document.getElementById(id)?.classList.add("active");
         currentPage = id;
+        updateBottomNav(id);
         document.body.classList.toggle("voice-mode", id !== "home");
         voiceFab.hidden = id === "home";
         if (options.updateHistory !== false && location.hash !== `#${id}`) history.pushState({ page: id }, "", `#${id}`);
@@ -1288,6 +1351,7 @@
       window.addEventListener("hashchange", () => { const id = location.hash.slice(1); if (document.getElementById(id)?.classList.contains("page") && currentPage !== id) showPage(id, { updateHistory: false }); });
       const initialPage = location.hash.slice(1);
       if (document.getElementById(initialPage)?.classList.contains("page")) showPage(initialPage, { updateHistory: false });
+      updateBottomNav(currentPage);
       if (initialPage === "centres") {
         const savedCenterQuery = sessionStorage.getItem("relaiCenterQuery");
         if (savedCenterQuery) { sessionStorage.removeItem("relaiCenterQuery"); document.getElementById("centerSearch").value = savedCenterQuery; loadLocalCenters({ q: savedCenterQuery }); }
@@ -1330,10 +1394,25 @@
           row.append(details, link); summary.appendChild(row);
         });
       }
+      function appIsInstalled() {
+        try { return window.top.matchMedia("(display-mode: standalone)").matches || window.top.navigator.standalone === true; } catch { return false; }
+      }
+      function requestAppInstall() {
+        window.top.postMessage("relai-install-request", location.origin);
+      }
       function renderProfile() {
         const content = document.getElementById("profileContent"), user = storedUser();
         if (!content) return;
         content.replaceChildren();
+        if (!appIsInstalled()) {
+          const install = document.createElement("button");
+          install.type = "button";
+          install.className = "btn secondary install-btn";
+          install.style.cssText = "display:flex;width:100%;justify-content:center;margin-bottom:14px";
+          install.textContent = "📲 Installer l’application sur mon téléphone";
+          install.addEventListener("click", requestAppInstall);
+          content.appendChild(install);
+        }
         if (!user) {
           const message = document.createElement("p"); message.textContent = "Connectez-vous ou créez un compte pour consulter votre profil."; content.appendChild(message);
           const link = document.createElement("a"); link.href = "/formConn.html"; link.className = "btn profile-login"; link.style.cssText = "display:inline-flex;align-items:center;margin-top:8px;text-decoration:none"; link.textContent = "Se connecter"; content.appendChild(link);

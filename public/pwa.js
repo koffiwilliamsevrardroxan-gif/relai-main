@@ -60,7 +60,7 @@
   window.addEventListener('online', updateOnline);
   window.addEventListener('offline', updateOnline);
   document.addEventListener('DOMContentLoaded', updateOnline);
-  if (standalone || dismissed()) return;
+  if (standalone) return;
 
   var deferredPrompt = null;
   var hasActed = false;
@@ -70,9 +70,12 @@
   var isIOS = /iPad|iPhone|iPod/.test(userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   var isSafari = /Safari/.test(userAgent) && !/CriOS|FxiOS|EdgiOS/.test(userAgent);
 
-  function showCard(message, actionLabel, action) {
-    if (installCard || dismissed()) return;
-    installCard = el('div', 'position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:99998;max-width:420px;margin:0 auto;background:#075b3d;color:#fff;border-radius:16px;padding:14px 16px;box-shadow:0 8px 28px rgba(0,0,0,.28);font:500 14px/1.4 system-ui,sans-serif;display:flex;gap:12px;align-items:center');
+  function showCard(message, actionLabel, action, force) {
+    if (force && installCard) { installCard.remove(); installCard = null; }
+    if (installCard || (!force && dismissed())) return;
+    // Sur mobile, la carte s'affiche au-dessus de la barre de navigation du bas.
+    var bottomOffset = window.matchMedia('(max-width: 760px)').matches ? 84 : 12;
+    installCard = el('div', 'position:fixed;left:12px;right:12px;bottom:calc(' + bottomOffset + 'px + env(safe-area-inset-bottom));z-index:99998;max-width:420px;margin:0 auto;background:#075b3d;color:#fff;border-radius:16px;padding:14px 16px;box-shadow:0 8px 28px rgba(0,0,0,.28);font:500 14px/1.4 system-ui,sans-serif;display:flex;gap:12px;align-items:center');
     installCard.dataset.installCard = '1';
     installCard.setAttribute('role', 'dialog');
     installCard.setAttribute('aria-label', 'Installer Relais Santé');
@@ -117,8 +120,17 @@
   document.addEventListener('keydown', function (event) {
     if (event.key === 'Enter' && event.target.matches('input,textarea')) handleUserAction();
   });
+  // Demande explicite depuis le bouton « Installer l'application » (page Profil).
+  function requestInstall() {
+    if (deferredPrompt) { promptAttempted = false; promptInstall(); return; }
+    if (isIOS) { showCard('Pour installer : touchez Partager, puis « Sur l’écran d’accueil ».', null, null, true); return; }
+    showCard('Pour installer : ouvrez le menu du navigateur (⋮), puis « Installer l’application » ou « Ajouter à l’écran d’accueil ».', null, null, true);
+  }
+  window.relaiRequestInstall = requestInstall;
   window.addEventListener('message', function (event) {
-    if (event.origin === location.origin && event.data === 'relai-user-action') handleUserAction();
+    if (event.origin !== location.origin) return;
+    if (event.data === 'relai-user-action') handleUserAction();
+    if (event.data === 'relai-install-request') requestInstall();
   });
   window.addEventListener('beforeinstallprompt', function (event) {
     event.preventDefault();
