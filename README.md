@@ -2,7 +2,7 @@
 
 ## Lancer l'application
 
-Copiez `.env.example` vers `.env`, renseignez `OPENAI_API_KEY`, puis lancez `node server.js`. Le backend utilise MongoDB local par defaut (`mongodb://localhost:27017/RelaiSanté`). Pour la production, fournissez une valeur privee et aleatoire pour `JWT_SECRET` ainsi que les identifiants MongoDB adaptes.
+Installez Node.js 18 ou plus récent, puis installez les dépendances avec `npm install`. Copiez `.env.example` vers `.env`, renseignez `OPENAI_API_KEY` et `JWT_SECRET` (une longue valeur aléatoire, sinon les utilisateurs sont déconnectés à chaque redémarrage), puis lancez `npm start` (ou `node server.js`). L'application est ensuite disponible sur http://localhost:2000. Le backend utilise MongoDB local par defaut (`mongodb://localhost:27017/RelaiSanté`). Pour la production, fournissez une valeur privee et aleatoire pour `JWT_SECRET` ainsi que les identifiants MongoDB adaptes.
 
 L'assistant envoie l'historique recent a Express. Express appelle d'abord l'API OpenAI Responses, puis bascule sur Ollama si OpenAI est absent ou indisponible. La cle API ne quitte jamais le serveur.
 

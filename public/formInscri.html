@@ -165,6 +165,7 @@
             name="contact"
             type="tel"
             autocomplete="tel"
+            placeholder="+2250700000000 ou 07 00 00 00 00"
             required
           />
         </div>
@@ -206,7 +207,7 @@
       contacts.innerHTML = [1, 2, 3]
         .map(
           (i) =>
-            `<div class="contact"><h3>Contact d’urgence ${i}</h3><div class="grid"><div class="field"><label for="name${i}">Nom</label><input id="name${i}" required></div><div class="field"><label for="phone${i}">Téléphone au format international</label><input id="phone${i}" type="tel" placeholder="+2250700000000" required></div></div></div>`,
+            `<div class="contact"><h3>Contact d’urgence ${i}</h3><div class="grid"><div class="field"><label for="name${i}">Nom</label><input id="name${i}" required></div><div class="field"><label for="phone${i}">Téléphone au format international</label><input id="phone${i}" type="tel" placeholder="+2250700000000 ou 07 00 00 00 00" required></div></div></div>`,
         )
         .join("");
       document
@@ -227,28 +228,42 @@
             };
           const error = document.getElementById("error");
           error.textContent = "";
-          const phones = data.emergencyContacts.map((c) => c.phone);
+          // Compare les numéros sans espaces ni tirets (07 00… et +22507 00… sont le même numéro).
+          const samePhone = (value) => {
+            let phone = String(value || "").replace(/[\s().-]/g, "");
+            if (phone.startsWith("00")) phone = "+" + phone.slice(2);
+            if (/^0\d{9}$/.test(phone)) phone = "+225" + phone;
+            if (/^225\d{10}$/.test(phone)) phone = "+" + phone;
+            return phone;
+          };
+          const phones = data.emergencyContacts.map((c) => samePhone(c.phone));
           if (
             new Set(phones).size !== phones.length ||
-            phones.includes(data.contact.trim())
+            phones.includes(samePhone(data.contact))
           ) {
             error.textContent =
               "Chaque numéro doit être différent, y compris du vôtre.";
             return;
           }
+          const submit = f.querySelector('button[type="submit"]');
+          submit.disabled = true;
           try {
             const r = await fetch("/api/auth/register", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify(data),
             });
-            const result = await r.json();
-            if (!r.ok) throw Error(result.message);
+            const result = await r.json().catch(() => ({}));
+            if (!r.ok) throw Error(result.message || "Le serveur ne répond pas correctement. Réessayez dans un instant.");
             localStorage.setItem("relaiToken", result.token);
             localStorage.setItem("relaiUser", JSON.stringify(result.user));
-            location.href = "/";
+            const next = sessionStorage.getItem("relaiAfterLogin");
+            sessionStorage.removeItem("relaiAfterLogin");
+            const pages = { rendezvous: "/rendezvous.html", contacts: "/contacts.html", alertes: "/alertes.html" };
+            location.href = pages[next] || "/";
           } catch (err) {
-            error.textContent = err.message || "Une erreur est survenue.";
+            error.textContent = err instanceof TypeError ? "Connexion au serveur impossible. Vérifiez votre connexion Internet." : err.message || "Une erreur est survenue.";
+            submit.disabled = false;
           }
         });
     </script>

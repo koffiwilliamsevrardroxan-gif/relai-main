@@ -42,12 +42,19 @@ app.get('/sw.js', (req, res) => {
 app.use(express.static(publicRoot));
 
 const mongoUri = process.env.MONGODB_URI || 'mongodb://localhost:27017/RelaiSanté';
+if (!process.env.JWT_SECRET) console.warn('JWT_SECRET absent de .env : une clé temporaire est utilisée et les utilisateurs devront se reconnecter après chaque redémarrage du serveur.');
 const jwtSecret = process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex');
-let databaseReady = false;
-mongoose.connect(mongoUri).then(() => {
-  databaseReady = true;
-  console.log('MongoDB connecté');
-}).catch((error) => console.error('Connexion MongoDB impossible:', error.message));
+// La base est prête uniquement quand Mongoose est réellement connecté (1 = connected).
+const databaseIsReady = () => mongoose.connection.readyState === 1;
+mongoose.connection.on('connected', () => console.log('MongoDB connecté'));
+mongoose.connection.on('disconnected', () => console.warn('MongoDB déconnecté : reconnexion en cours…'));
+function connectDatabase() {
+  mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 10000 }).catch((error) => {
+    console.error('Connexion MongoDB impossible, nouvel essai dans 10 secondes :', error.message);
+    setTimeout(connectDatabase, 10000);
+  });
+}
+connectDatabase();
 
 const contactSchema = new mongoose.Schema({ name: { type: String, trim: true }, phone: { type: String, trim: true } }, { _id: false });
 const userSchema = new mongoose.Schema({
@@ -70,7 +77,7 @@ const appointmentSchema = new mongoose.Schema({
 const Appointment = mongoose.model('Appointment', appointmentSchema);
 
 function requireDatabase(req, res, next) {
-  if (!databaseReady) return res.status(503).json({ message: 'La base de données est indisponible. Réessayez dans quelques instants.' });
+  if (!databaseIsReady()) return res.status(503).json({ message: 'La base de données est indisponible. Réessayez dans quelques instants.' });
   next();
 }
 function requireAuth(req, res, next) {
@@ -78,8 +85,18 @@ function requireAuth(req, res, next) {
   try { req.userId = jwt.verify(token, jwtSecret).sub; next(); }
   catch { res.status(401).json({ message: 'Veuillez vous connecter.' }); }
 }
+// Express 4 ne transmet pas les erreurs des fonctions async : on les redirige vers le gestionnaire d'erreurs.
+const asyncRoute = (handler) => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
+// Accepte les numéros saisis avec espaces, points ou tirets, ou au format local ivoirien (10 chiffres).
+function normalizePhone(value) {
+  let phone = String(value || '').trim().replace(/[\s().-]/g, '');
+  if (phone.startsWith('00')) phone = `+${phone.slice(2)}`;
+  if (/^0\d{9}$/.test(phone)) phone = `+225${phone}`;
+  if (/^225\d{10}$/.test(phone)) phone = `+${phone}`;
+  return phone;
+}
 const safeUser = (user) => ({ id: user._id, nom: user.nom, prenom: user.prenom, contact: user.contact, emergencyContacts: user.emergencyContacts });
-const normalizeContacts = (contacts) => Array.isArray(contacts) ? contacts.slice(0, 3).map((c) => ({ name: String(c.name || '').trim(), phone: String(c.phone || '').trim() })) : [];
+const normalizeContacts = (contacts) => Array.isArray(contacts) ? contacts.slice(0, 3).map((c) => ({ name: String(c?.name || '').trim(), phone: normalizePhone(c?.phone) })) : [];
 const hasUniquePhones = (contacts, ownPhone = '') => new Set(contacts.map((contact) => contact.phone)).size === contacts.length && (!ownPhone || !contacts.some((contact) => contact.phone === ownPhone));
 const assistantUsage = new Map();
 function limitAssistantRequests(req, res, next) {
@@ -142,7 +159,8 @@ app.post('/api/transcribe', limitAssistantRequests, express.raw({ type: '*/*', l
 
 app.post('/api/auth/register', requireDatabase, async (req, res) => {
   try {
-    const { nom, prenom, contact, password, confirmation } = req.body;
+    const { nom, prenom, password, confirmation } = req.body;
+    const contact = normalizePhone(req.body.contact);
     const emergencyContacts = normalizeContacts(req.body.emergencyContacts);
     if (![nom, prenom, contact, password, confirmation].every((v) => typeof v === 'string' && v.trim())) return res.status(400).json({ message: 'Veuillez remplir tous les champs.' });
     if (!/^\+[1-9]\d{7,14}$/.test(contact.trim())) return res.status(400).json({ message: 'Le contact doit être au format international, par exemple +2250700000000.' });
@@ -151,25 +169,27 @@ app.post('/api/auth/register', requireDatabase, async (req, res) => {
     if (emergencyContacts.length !== 3 || emergencyContacts.some((c) => !c.name || !/^\+[1-9]\d{7,14}$/.test(c.phone))) return res.status(400).json({ message: 'Renseignez les trois contacts avec un numéro international, par exemple +2250700000000.' });
     if (!hasUniquePhones(emergencyContacts, contact.trim())) return res.status(400).json({ message: 'Chaque numéro doit être différent, y compris de votre propre numéro.' });
     if (await User.exists({ contact: contact.trim() })) return res.status(409).json({ message: 'Ce contact est déjà associé à un compte.' });
-    const user = await User.create({ nom, prenom, contact, emergencyContacts, passwordHash: await bcrypt.hash(password, 12) });
+    const user = await User.create({ nom: nom.trim(), prenom: prenom.trim(), contact: contact.trim(), emergencyContacts, passwordHash: await bcrypt.hash(password, 12) });
     const token = jwt.sign({}, jwtSecret, { subject: String(user._id), expiresIn: '7d' });
     res.status(201).json({ token, user: safeUser(user) });
   } catch (error) { res.status(500).json({ message: error.code === 11000 ? 'Ce contact est déjà associé à un compte.' : 'Impossible de créer le compte.' }); }
 });
 
-app.post('/api/auth/login', requireDatabase, async (req, res) => {
-  const { contact, password } = req.body;
-  const user = await User.findOne({ contact: String(contact || '').trim() });
+app.post('/api/auth/login', requireDatabase, asyncRoute(async (req, res) => {
+  const { password } = req.body;
+  const contact = normalizePhone(req.body.contact);
+  if (!contact || !password) return res.status(400).json({ message: 'Renseignez votre contact et votre mot de passe.' });
+  const user = await User.findOne({ contact });
   if (!user || !(await bcrypt.compare(String(password || ''), user.passwordHash))) return res.status(401).json({ message: 'Contact ou mot de passe incorrect.' });
   const token = jwt.sign({}, jwtSecret, { subject: String(user._id), expiresIn: '7d' });
   res.json({ token, user: safeUser(user) });
-});
+}));
 
-app.get('/api/me', requireDatabase, requireAuth, async (req, res) => {
+app.get('/api/me', requireDatabase, requireAuth, asyncRoute(async (req, res) => {
   const user = await User.findById(req.userId);
   if (!user) return res.status(404).json({ message: 'Compte introuvable.' });
   res.json({ user: safeUser(user) });
-});
+}));
 const centerSearchCache = new Map();
 const geocodeSearchCache = new Map();
 let nominatimQueue = Promise.resolve();
@@ -237,7 +257,7 @@ app.get('/api/centres', async (req, res) => {
       if (/vaccin/.test(specialty)) services.push('Vaccination');
       if (/laborator|laboratory|patholog/.test(specialty)) services.push('Laboratoire');
       const kilometers = Number.isFinite(itemLat) && Number.isFinite(itemLon) ? distanceKm(centerLat, centerLon, itemLat, itemLon) : null;
-      return { name: tags.name || tags['name:fr'] || 'Centre de santé', area: [tags['addr:suburb'], tags['addr:district'], tags['addr:city'] || tags['addr:town'] || query || 'À proximité'].filter(Boolean).join(', '), distance: kilometers === null ? 'Distance inconnue' : `${kilometers.toFixed(1)} km`, distanceType: kilometers === null ? 'inconnue' : 'à vol d’oiseau', sortDistanceKm: kilometers, services, hours: tags.opening_hours || 'Horaires non renseignés', phone: tags.phone || tags['contact:phone'] || 'Non renseigné', open: null, lat: Number.isFinite(itemLat) ? itemLat : null, lon: Number.isFinite(itemLon) ? itemLon : null };
+      return { name: tags.name || tags['name:fr'] || 'Centre de santé', area: [tags['addr:suburb'], tags['addr:district'], tags['addr:city'] || tags['addr:town'] || query || 'À proximité'].filter(Boolean).join(', '), distance: kilometers === null ? 'Distance inconnue' : `${kilometers.toFixed(1)} km`, distanceType: kilometers === null ? 'inconnue' : 'à vol d’oiseau', sortDistanceKm: kilometers, services, hours: tags.opening_hours || 'Horaires non renseignés', phone: tags.phone || tags['contact:phone'] || 'Non renseigné', open: tags.opening_hours === '24/7' ? true : null, lat: Number.isFinite(itemLat) ? itemLat : null, lon: Number.isFinite(itemLon) ? itemLon : null };
     });
     const routableCenters = centers.filter((center) => Number.isFinite(center.lat) && Number.isFinite(center.lon));
     if (routableCenters.length) {
@@ -269,16 +289,17 @@ app.get('/api/centres', async (req, res) => {
     res.status(502).json({ message: 'La recherche des centres locaux est temporairement indisponible.' });
   }
 });
-app.get('/api/appointments', requireDatabase, requireAuth, async (req, res) => {
+app.get('/api/appointments', requireDatabase, requireAuth, asyncRoute(async (req, res) => {
   const appointments = await Appointment.find({ user: req.userId }).sort({ createdAt: -1 }).limit(20).lean();
   res.json({ appointments });
-});
-app.post('/api/appointments', requireDatabase, requireAuth, async (req, res) => {
+}));
+app.post('/api/appointments', requireDatabase, requireAuth, asyncRoute(async (req, res) => {
   const center = String(req.body.center || '').trim();
   const patientName = String(req.body.patientName || '').trim();
   const service = String(req.body.service || '').trim();
   const slot = String(req.body.slot || '').trim();
-  const date = new Date(`${req.body.date || ''}T00:00:00`);
+  const rawDate = String(req.body.date || '');
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? new Date(`${rawDate}T00:00:00`) : new Date(NaN);
   const validServices = ['Consultation générale', 'Pédiatrie', 'Maternité', 'Vaccination', 'Soins infirmiers'];
   if (!center || center.length > 160 || !patientName || patientName.length > 120 || !validServices.includes(service) || !['08:00', '09:30', '11:00', '14:00', '15:30'].includes(slot) || Number.isNaN(date.getTime())) {
     return res.status(400).json({ message: 'Vérifiez le centre, le service, la date et le créneau choisis.' });
@@ -287,8 +308,8 @@ app.post('/api/appointments', requireDatabase, requireAuth, async (req, res) => 
   if (date < today) return res.status(400).json({ message: 'La date du rendez-vous ne peut pas être passée.' });
   const appointment = await Appointment.create({ user: req.userId, patientName, center, service, date, slot });
   res.status(201).json({ appointment, message: 'Votre demande de rendez-vous est enregistrée. Contactez le centre pour confirmer sa disponibilité.' });
-});
-app.put('/api/me/contacts', requireDatabase, requireAuth, async (req, res) => {
+}));
+app.put('/api/me/contacts', requireDatabase, requireAuth, asyncRoute(async (req, res) => {
   const emergencyContacts = normalizeContacts(req.body.emergencyContacts);
   if (emergencyContacts.length !== 3 || emergencyContacts.some((c) => !c.name || !/^\+[1-9]\d{7,14}$/.test(c.phone))) return res.status(400).json({ message: 'Renseignez les trois contacts avec un numéro international, par exemple +2250700000000.' });
   const account = await User.findById(req.userId).select('contact');
@@ -296,7 +317,7 @@ app.put('/api/me/contacts', requireDatabase, requireAuth, async (req, res) => {
   const user = await User.findByIdAndUpdate(req.userId, { emergencyContacts }, { new: true, runValidators: true });
   if (!user) return res.status(404).json({ message: 'Compte introuvable.' });
   res.json({ user: safeUser(user) });
-});
+}));
 
 const alertCooldowns = new Map();
 app.post('/api/alerts', requireDatabase, requireAuth, async (req, res) => {
@@ -320,7 +341,7 @@ app.post('/api/alerts', requireDatabase, requireAuth, async (req, res) => {
     }
     if (!hasUniquePhones(contacts, user.contact)) return res.status(400).json({ message: 'Les numéros d’urgence doivent être uniques et différents de votre numéro.' });
     const displayName = user.prenom || user.nom;
-    const body = `${displayName}-Relais Santé : ${displayName} (${user.prenom} ${user.nom}) a de sérieux problèmes de santé. Veuillez contacter un centre de santé à proximité. Appelez-la au ${user.contact}.`;
+    const body = `${displayName}-Relais Santé : ${displayName} (${user.prenom} ${user.nom}) a de sérieux problèmes de santé. Veuillez contacter un centre de santé à proximité. Appelez cette personne au ${user.contact}.`;
     const url = `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(accountSid)}/Messages.json`;
     const authorization = `Basic ${Buffer.from(`${accountSid}:${authToken}`).toString('base64')}`;
     const results = smsConfigured ? await Promise.allSettled(contacts.map(async (contact) => {
@@ -373,13 +394,17 @@ app.post('/api/assistant', limitAssistantRequests, async (req, res) => {
   const normalizedMessage = message.toLocaleLowerCase('fr').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const cities = ['abidjan', 'cocody', 'yopougon', 'abobo', 'marcory', 'treichville', 'plateau', 'anyama', 'bingerville', 'bouake', 'korhogo', 'daloa', 'san pedro', 'yamoussoukro', 'gagnoa', 'man', 'divo', 'agboville', 'grand-bassam', 'seguela', 'bondoukou', 'ferkessedougou'];
   const locationMatch = normalizedMessage.match(/\b(?:a|dans)\s+(?:la ville de\s+)?([a-z][a-z -]{1,40})$/);
-  const mentionedCity = cities.find((city) => new RegExp(`\\b${city.replace('-', '[- ]?')}\\b`, 'i').test(normalizedMessage)) || locationMatch?.[1]?.trim();
+  // Analyse de symptômes : réponse santé uniquement, sans ouvrir de page.
+  const symptomAnalysis = req.body.analysis === true;
+  const knownCity = cities.find((city) => new RegExp(`\\b${city.replace('-', '[- ]?')}\\b`, 'i').test(normalizedMessage));
   const requestsCenterSearch = /centre|hopital|dispensaire|clinique|adresse|localis|ville|chercher|rechercher|trouver|trouve|cherche/.test(normalizedMessage);
-  if (mentionedCity && (requestsCenterSearch || normalizedMessage.trim() === mentionedCity || Boolean(locationMatch))) {
+  // « mal à la tête » ne doit pas être pris pour une ville : un lieu libre n'est retenu que pour une recherche de centre.
+  const mentionedCity = knownCity || (requestsCenterSearch ? locationMatch?.[1]?.trim() : '');
+  if (!symptomAnalysis && mentionedCity && (requestsCenterSearch || normalizedMessage.trim() === knownCity)) {
     const cityName = mentionedCity.split(' ').map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join(' ');
     return res.json({ answer: `J’ouvre la recherche des centres de santé à ${cityName}.`, page: 'centres', searchQuery: cityName, serviceFilter: '', useLocation: false });
   }
-  const requestsNearbyCenter = /centre|hopital|dispensaire|clinique/.test(normalizedMessage) && /proximite|proche de moi|pres de moi|pres d'ici|autour de moi|a cote de moi/.test(normalizedMessage);
+  const requestsNearbyCenter = !symptomAnalysis && /centre|hopital|dispensaire|clinique/.test(normalizedMessage) && /proximite|proche de moi|pres de moi|pres d'ici|autour de moi|a cote de moi/.test(normalizedMessage);
   const serviceDefinitions = [
     { value: 'Pédiatrie', pattern: /pediatr|pediatric|enfant|enfants/ },
     { value: 'Maternité', pattern: /maternit|grossesse|obstetrique/ },
@@ -388,7 +413,7 @@ app.post('/api/assistant', limitAssistantRequests, async (req, res) => {
     { value: 'Laboratoire', pattern: /laboratoire|analyse/ },
     { value: 'Consultation générale', pattern: /consultation|medecin generaliste/ }
   ];
-  const requestedService = serviceDefinitions.find((service) => service.pattern.test(normalizedMessage));
+  const requestedService = symptomAnalysis ? null : serviceDefinitions.find((service) => service.pattern.test(normalizedMessage));
   const history = Array.isArray(req.body.history) ? req.body.history.slice(-8).filter((item) => ['user', 'assistant'].includes(item.role) && typeof item.content === 'string').map((item) => ({ role: item.role, content: item.content.slice(0, 800) })) : [];
   const pageIds = ['none', 'home', 'centres', 'services', 'rendezvous', 'suivi', 'assistant', 'suiviMedical', 'alerte', 'alertes', 'contacts', 'profil'];
   const schema = {
@@ -433,7 +458,7 @@ app.post('/api/assistant', limitAssistantRequests, async (req, res) => {
         body: JSON.stringify({
           model: process.env.OLLAMA_MODEL || 'llama3.2', stream: false, format: schema,
           messages: [
-            { role: 'system', content: instructions + '\\nRetourne uniquement un objet JSON conforme au schéma demandé.' },
+            { role: 'system', content: instructions + '\nRetourne uniquement un objet JSON conforme au schéma demandé.' },
             ...history, { role: 'user', content: message }
           ], options: { temperature: 0.3 }
         }),
@@ -443,8 +468,10 @@ app.post('/api/assistant', limitAssistantRequests, async (req, res) => {
       if (!ollamaResponse.ok) throw new Error(localPayload.error || `Ollama HTTP ${ollamaResponse.status}`);
       output = localPayload.message?.content;
     }
-    const result = JSON.parse(output || '{}');
-    if (!pageIds.includes(result.page)) result.page = 'none';
+    let result;
+    try { result = JSON.parse(output || '{}'); }
+    catch { result = { answer: String(output || '').slice(0, 1200), page: 'none' }; }
+    if (!pageIds.includes(result.page) || symptomAnalysis) result.page = 'none';
     if (requestsNearbyCenter) {
       result.page = 'centres';
       result.searchQuery = '';
@@ -464,5 +491,14 @@ app.post('/api/assistant', limitAssistantRequests, async (req, res) => {
 });
 
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
+app.use('/api', (req, res) => res.status(404).json({ message: 'Service introuvable.' }));
+// Toute erreur imprévue renvoie un message clair au lieu d'arrêter le serveur.
+app.use((error, req, res, next) => {
+  if (res.headersSent) return next(error);
+  if (error.type === 'entity.parse.failed') return res.status(400).json({ message: 'Requête invalide.' });
+  if (error.type === 'entity.too.large') return res.status(413).json({ message: 'Données envoyées trop volumineuses.' });
+  console.error('Erreur serveur :', error.message);
+  res.status(500).json({ message: 'Une erreur est survenue sur le serveur. Réessayez dans un instant.' });
+});
 const port = process.env.PORT || 2000;
 app.listen(port, () => console.log(`Serveur lancé sur http://localhost:${port}`));

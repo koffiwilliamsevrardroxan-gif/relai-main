@@ -97,6 +97,7 @@
             name="contact"
             type="tel"
             autocomplete="tel"
+            placeholder="+2250700000000 ou 07 00 00 00 00"
             required
           />
         </div>
@@ -125,6 +126,8 @@
           const f = e.currentTarget,
             error = document.getElementById("error");
           error.textContent = "";
+          const submit = f.querySelector('button[type="submit"]');
+          submit.disabled = true;
           try {
             const r = await fetch("/api/auth/login", {
               method: "POST",
@@ -134,15 +137,17 @@
                 password: f.password.value,
               }),
             });
-            const data = await r.json();
-            if (!r.ok) throw Error(data.message);
+            const data = await r.json().catch(() => ({}));
+            if (!r.ok) throw Error(data.message || "Le serveur ne répond pas correctement. Réessayez dans un instant.");
             localStorage.setItem("relaiToken", data.token);
             localStorage.setItem("relaiUser", JSON.stringify(data.user));
             const next = sessionStorage.getItem("relaiAfterLogin");
             sessionStorage.removeItem("relaiAfterLogin");
-            location.href = next === "rendezvous" ? "/rendezvous.html" : "/";
+            const pages = { rendezvous: "/rendezvous.html", contacts: "/contacts.html", alertes: "/alertes.html" };
+            location.href = pages[next] || "/";
           } catch (err) {
-            error.textContent = err.message || "Une erreur est survenue.";
+            error.textContent = err instanceof TypeError ? "Connexion au serveur impossible. Vérifiez votre connexion Internet." : err.message || "Une erreur est survenue.";
+            submit.disabled = false;
           }
         });
     </script>
